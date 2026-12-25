@@ -26,6 +26,7 @@
 #include "sched/sched.h"
 #include "sys/panic.h"
 #include "ipc/ipc.h"
+#include "userspace/syscalls.h"
 // Set the base revision to 6, this is recommended as this is the latest
 // base revision described by the Limine boot protocol specification.
 // See specification for further info.
@@ -54,101 +55,91 @@ static void hcf(void) {
 
 
 void syscall_test(void) {
-    char buf = 0;                   // Actual char variable, not an uninitialized pointer
-    uint64_t syscall_num = 2;
-    uint64_t fd = 0;
-    register int64_t status asm("r10");
-    register uint64_t ch asm("r11");
-
-    asm volatile (
-        "int $0x80"
-        : "+a" (syscall_num),       // rax = 2 on entry
-          "=r" (status),            // r10 = frame->r10 (return status)
-          "=r" (ch)                 // r11 = frame->r11 (byte read)
-        : "D" (fd)                  // rdi = 0 (file descriptor 0)
-        : "memory"
-    );
-
-    if (status >= 0) {
-        buf = (char)ch;
-        write_char(buf);            // Only print if read succeeded
-    }
-
-    // If running in ring 0 (kernel thread), sti; hlt is fine:
-    for (;;) {
-        __asm__ volatile("sti; hlt");
-    }
-
-    // (Note: If running in ring 3 user space, replace the loop above with syscall 1 to exit!)
-}
-
-
-extern uint64_t rust_test(void);
-// The following will be our kernel's entry point.
-// If renaming kmain() to something else, make sure to change the
-// linker script accordingly.
-void kmain(void) {
-
-	graphics_init();
-	terminal_init(true);
-	print("Welcome to NOT OS, which is an OS\n");
-	print("Initilazing GDT...\n");
-	init_gdt();
-	print("Initializng IDT...\n");
-	idt_init();
-	init_pmm();
-	print("PMM init\n");
-	if (graphics_virtio_gpu_init()) {
-		print("VirtIO GPU display path ready\n");
-		graphics_fpscounter_present();
-	} else {
-		print("VirtIO GPU unavailable; using Limine framebuffer\n");
-	}
-	valloc_init();
-	print("Valloc init\n");
-	lapic_init();
-	lapic_timer_init();
-	print("Lapic init\n");
-	init_tsc();
-	print("TSC timer init\n");
-	if (!ps2_keyboard_init()) {
-		kernel_panic("Failed to initalize PS/2 keyboard driver",0x3);
-	}
-	print("PS/2 keyboard IRQ ready\n");
-	if (!ps2_mouse_init()) {
-		print("PS/2 mouse unavailable; keyboard controls still work\n");
-	} else {
-		print("PS/2 mouse IRQ ready\n");
-	}
-	__asm__ volatile("sti"); //After enabling the LAPIC and timer subsystem, This would be a great time to set interrupts
-				 //
-
-	if(rust_test() != 0xDEADBEEF){
-		kernel_panic("Interop with other language(s) is unsafe",0x2);
-	}
-	//I wrapped this in its own scope because the name mem is a common name, to avoid variable naming collisions
-	{
-		char* mem = (char*)kmalloc(16);
-		memset(mem,0,16);
-		for(size_t i = 0; i < 16; i++){
-			if(mem[i] != 0){
-				kernel_panic("The kernel allocator is broken",0x4);
-			}
+	print("a");
+	char ch;
+	for(;;){
+		if(sys_read(0,&ch) == 0){
+			write_char(ch);
 		}
-		kfree((void*)mem);
 	}
-	struct thread *t = thread_create(syscall_test,read_cr3(),false,0);
-	struct file_buffer* buffer = create_file_buffer();
-	struct file_handle* whandle = create_file_handle(buffer,WRITER,0);
-	struct file_handle* rhandle = create_file_handle(buffer,READER,(t->tid));
-	t->file_descs[0] = rhandle;
-	char ch = 'a';
-	write_c(&ch,whandle,0);
-	if(!t){
-		kernel_panic("test failed, thread creation failed",0x4);
-	}
-	print("Done\n");
-	sched_init();
-	sched_add_thread(t);
-	sched_start();
 }
+
+void writing_test(void){
+	print("b");
+	char ch = 0;
+	for(;;){
+		if(sys_write(1,ch) == 0){
+			ch++;
+		}
+	}
+}
+	extern uint64_t rust_test(void);
+	// The following will be our kernel's entry point.
+	// If renaming kmain() to something else, make sure to change the
+	// linker script accordingly.
+	void kmain(void) {
+
+		graphics_init();
+		terminal_init(true);
+		print("Welcome to NOT OS, which is an OS\n");
+		print("Initilazing GDT...\n");
+		init_gdt();
+		print("Initializng IDT...\n");
+		idt_init();
+		init_pmm();
+		print("PMM init\n");
+		if (graphics_virtio_gpu_init()) {
+			print("VirtIO GPU display path ready\n");
+			graphics_fpscounter_present();
+		} else {
+			print("VirtIO GPU unavailable; using Limine framebuffer\n");
+		}
+		valloc_init();
+		print("Valloc init\n");
+		lapic_init();
+		lapic_timer_init();
+		print("Lapic init\n");
+		init_tsc();
+		print("TSC timer init\n");
+		if (!ps2_keyboard_init()) {
+			kernel_panic("Failed to initalize PS/2 keyboard driver",0x3);
+		}
+		print("PS/2 keyboard IRQ ready\n");
+		if (!ps2_mouse_init()) {
+			print("PS/2 mouse unavailable; keyboard controls still work\n");
+		} else {
+			print("PS/2 mouse IRQ ready\n");
+		}
+		__asm__ volatile("sti"); //After enabling the LAPIC and timer subsystem, This would be a great time to set interrupts
+					 //
+
+		if(rust_test() != 0xDEADBEEF){
+			kernel_panic("Interop with other language(s) is unsafe",0x2);
+		}
+		//I wrapped this in its own scope because the name mem is a common name, to avoid variable naming collisions
+		{
+			char* mem = (char*)kmalloc(16);
+			memset(mem,0,16);
+			for(size_t i = 0; i < 16; i++){
+				if(mem[i] != 0){
+					kernel_panic("The kernel allocator is broken",0x4);
+				}
+			}
+			kfree((void*)mem);
+		}
+		struct thread *t = thread_create(syscall_test,read_cr3(),false,0);
+		struct file_buffer* buffer = create_file_buffer();
+		struct file_handle* rhandle = create_file_handle(buffer,READER,(t->tid));
+		t->file_descs[0] = rhandle;
+		struct thread *tw = thread_create(writing_test,read_cr3(),false,0);
+		struct file_handle* whandle = create_file_handle(buffer,WRITER,tw->tid);
+		tw->file_descs[1] = whandle;
+		if(!t){
+			kernel_panic("test failed, thread creation failed",0x4);
+		}
+		print("Done\n");
+		sched_init();
+		sched_add_thread(t);
+		sched_add_thread(tw);
+		sched_start();
+	}
