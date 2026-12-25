@@ -22,5 +22,7 @@ struct file_handle {
 
 };
 int read_c(struct file_handle* fh, uint64_t sender_tid, char* out);
-
+struct file_buffer* create_file_buffer();
+struct file_handle* create_file_handle(struct file_buffer* fbuf,enum file_role role,uint64_t owner_tid);
+int write_c(char* c, struct file_handle* fh, uint64_t sender_tid);
 #endif

@@ -25,6 +25,7 @@
 #include "timer/timer.h"
 #include "sched/sched.h"
 #include "sys/panic.h"
+#include "ipc/ipc.h"
 // Set the base revision to 6, this is recommended as this is the latest
 // base revision described by the Limine boot protocol specification.
 // See specification for further info.
@@ -52,21 +53,36 @@ static void hcf(void) {
 
 
 
-void syscall_test(void){
-	for(;;){
-	__asm__ volatile(
-			".intel_syntax noprefix\n\t"
-			"mov rax, 2\n\t"
-			"mov rdi,0\n\t"
-			"int 0x80\n\t"
-			".att_syntax prefix"
-			:
-			:
-			: "rax"
-			);
-	__asm__ volatile("sti;hlt");
-	}
+void syscall_test(void) {
+    char buf = 0;                   // Actual char variable, not an uninitialized pointer
+    uint64_t syscall_num = 2;
+    uint64_t fd = 0;
+    register int64_t status asm("r10");
+    register uint64_t ch asm("r11");
+
+    asm volatile (
+        "int $0x80"
+        : "+a" (syscall_num),       // rax = 2 on entry
+          "=r" (status),            // r10 = frame->r10 (return status)
+          "=r" (ch)                 // r11 = frame->r11 (byte read)
+        : "D" (fd)                  // rdi = 0 (file descriptor 0)
+        : "memory"
+    );
+
+    if (status >= 0) {
+        buf = (char)ch;
+        write_char(buf);            // Only print if read succeeded
+    }
+
+    // If running in ring 0 (kernel thread), sti; hlt is fine:
+    for (;;) {
+        __asm__ volatile("sti; hlt");
+    }
+
+    // (Note: If running in ring 3 user space, replace the loop above with syscall 1 to exit!)
 }
+
+
 extern uint64_t rust_test(void);
 // The following will be our kernel's entry point.
 // If renaming kmain() to something else, make sure to change the
@@ -75,7 +91,7 @@ void kmain(void) {
 
 	graphics_init();
 	terminal_init(true);
-	print("Welcome to tung tung larp OS\n");
+	print("Welcome to NOT OS, which is an OS\n");
 	print("Initilazing GDT...\n");
 	init_gdt();
 	print("Initializng IDT...\n");
@@ -122,6 +138,12 @@ void kmain(void) {
 		kfree((void*)mem);
 	}
 	struct thread *t = thread_create(syscall_test,read_cr3(),false,0);
+	struct file_buffer* buffer = create_file_buffer();
+	struct file_handle* whandle = create_file_handle(buffer,WRITER,0);
+	struct file_handle* rhandle = create_file_handle(buffer,READER,(t->tid));
+	t->file_descs[0] = rhandle;
+	char ch = 'a';
+	write_c(&ch,whandle,0);
 	if(!t){
 		kernel_panic("test failed, thread creation failed",0x4);
 	}

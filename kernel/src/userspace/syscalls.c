@@ -55,7 +55,7 @@ void handle_syscall(struct interrupt_frame *frame){
 
 		//read syscall
 		case 2:
-			if(arg1 > FILE_DESCS_PER_T){
+			if(arg1 >= FILE_DESCS_PER_T){
 				frame->r10 = -1;
 				break;
 			}
